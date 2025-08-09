@@ -1,6 +1,8 @@
 services:
   db:
     image: postgres:14
+    ports:
+      - "5432:5432"
     volumes:
       - ./tmp/db:/var/lib/postgresql/data
     environment:
@@ -12,7 +14,7 @@ services:
     build: .
     command: ./bin/dev
     volumes:
-      - '.:/myapp'
+      - ".:/myapp"
     ports:
       - "3000:3000"
     depends_on:

@@ -6,6 +6,7 @@ class Reserva < ApplicationRecord
 
   has_many :reserva_services, dependent: :destroy
   has_many :services, through: :reserva_services
+  accepts_nested_attributes_for :user
 
   has_many :reserva_items, dependent: :destroy
   has_many :items, through: :reserva_items
@@ -22,6 +23,7 @@ class Reserva < ApplicationRecord
     canceled: 'canceled'
   }
 
+  before_create :set_default_fields
   before_create :set_default_payment_status
 
   def calculate_total_price!
@@ -46,12 +48,6 @@ class Reserva < ApplicationRecord
     true
   end
 
-  private
-
-  def set_default_payment_status
-    self.payment_status ||= 'pending'
-  end
-
   def start_date_cannot_be_in_the_past
     if start_date.present? && start_date < Date.today
       errors.add(:start_date, "não pode estar no passado.")
@@ -72,11 +68,22 @@ class Reserva < ApplicationRecord
 
   def dates_available
     unless available?
-      errors.add(:base, "A Cabana esta indisponível na data selecionada.")
+      errors.add(:base, "A Cabana está indisponível na data selecionada.")
     end
   end
 
   def self.ransackable_attributes(auth_object = nil)
     ["cabana_id", "created_at", "end_date", "id", "payment_expires_at", "payment_link_id", "payment_link_url", "payment_status", "start_date", "total_price", "updated_at", "user_id"]
+  end
+
+  private
+
+  def set_default_fields
+    self.observation ||= 'sistema'
+    self.origem ||= 'sistema'
+  end
+
+  def set_default_payment_status
+    self.payment_status ||= 'pending'
   end
 end
