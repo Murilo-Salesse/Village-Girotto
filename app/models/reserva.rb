@@ -67,10 +67,23 @@ class Reserva < ApplicationRecord
   end
 
   def dates_available
-    unless available?
-      errors.add(:base, "A Cabana está indisponível na data selecionada.")
+    # Ignora validação se for reserva importada
+    return if origem.present? && origem != 'sistema'
+
+    overlapping_reservas = Reserva.where(cabana_id: cabana.id)
+                                  .where(payment_status: [:pending, :waiting_payment, :paid])
+
+    new_reserva_range = start_date...end_date
+    overlapping_reservas.each do |existing_reserva|
+      existing_reserva_range = existing_reserva.start_date...existing_reserva.end_date
+      if new_reserva_range.overlaps?(existing_reserva_range)
+        errors.add(:base, "A Cabana está indisponível na data selecionada.")
+        break
+      end
     end
   end
+
+
 
   def self.ransackable_attributes(auth_object = nil)
     ["cabana_id", "created_at", "end_date", "id", "payment_expires_at", "payment_link_id", "payment_link_url", "payment_status", "start_date", "total_price", "updated_at", "user_id"]

@@ -207,7 +207,6 @@ class Admin::ReservasController < ApplicationController
       cabana = Cabana.find(params[:cabana_id])
       platform = params[:platform].downcase
 
-      # Busca o link da plataforma no JSON import_links
       import_links = {}
       if cabana.import_links.present?
         begin
@@ -224,7 +223,6 @@ class Admin::ReservasController < ApplicationController
       end
 
       ics_content = URI.parse(platform_link).open.read
-
       calendars = Icalendar::Calendar.parse(ics_content)
       calendar = calendars.first
 
@@ -232,21 +230,32 @@ class Admin::ReservasController < ApplicationController
 
       calendar.events.each do |event|
         start_date = event.dtstart.to_date
-        end_date = event.dtend.to_date - 1.day
+        end_date   = event.dtend.to_date - 1.day
 
         next if start_date < Date.current
         next if start_date > Date.current + 11.months
-
         end_date = start_date + 1.day if end_date <= start_date
 
-        # Verifica se já existe reserva para essa cabana, período e origem/plataforma
-        next if Reserva.exists?(
-          start_date: start_date,
-          end_date: end_date,
-          origem: platform,
-          cabana_id: cabana.id
-        )
+        # Conjunto de todos os dias do evento
+        dias_livres = (start_date..end_date).to_a
 
+        # Remove dias já ocupados
+        reservas_existentes = Reserva.where(cabana_id: cabana.id)
+          .where("start_date <= ? AND end_date >= ?", end_date, start_date)
+          .where(payment_status: %w[pending waiting_payment paid])
+
+        reservas_existentes.each do |reserva|
+          dias_ocupados = (reserva.start_date..reserva.end_date).to_a
+          dias_livres -= dias_ocupados
+        end
+
+        # Se não sobrou nenhum dia livre, pula
+        next if dias_livres.empty?
+
+        # Agrupa dias contínuos
+        blocos = dias_livres.chunk_while { |d1, d2| d2 == d1 + 1 }.to_a
+
+        # Garante que o usuário da plataforma exista
         user = User.find_or_create_by!(email: "#{platform}@importado.com") do |u|
           u.name = platform.capitalize
           u.telephone = "000000001"
@@ -254,18 +263,20 @@ class Admin::ReservasController < ApplicationController
           u.password_confirmation = "password"
         end
 
-        Reserva.create!(
-          start_date: start_date,
-          end_date: end_date,
-          user: user,
-          cabana: cabana,
-          origem: platform,
-          payment_status: 'paid',
-          total_price: 0.0,
-          observation: "Importado via #{platform.capitalize} - #{cabana.name}"
-        )
-
-        count += 1
+        # Cria reservas para cada bloco livre
+        blocos.each do |bloco|
+          Reserva.create!(
+            start_date: bloco.first,
+            end_date: bloco.last,
+            user: user,
+            cabana: cabana,
+            origem: platform,
+            payment_status: 'paid',
+            total_price: 0.0,
+            observation: "Importado via #{platform.capitalize} - #{cabana.name}"
+          )
+          count += 1
+        end
       end
 
       redirect_to admin_reservas_summary_path, notice: "#{count} reservas importadas do #{platform.capitalize} para #{cabana.name}!"
